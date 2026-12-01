@@ -861,7 +861,11 @@ async def test_async_migrate_entry_sets_unique_id_from_location_when_missing(has
 
 
 def test_startup_debug_logging_redacts_private_device_fields(location_data, caplog):
-    """Startup payload logging should redact identifiers and human labels."""
+    """Startup payload logging should redact identifiers, labels and lock access."""
+    features = location_data["devices"][2]["features"]
+    features["pins"] = {"states": {"LastPinUsed": {"value": "synthetic-pin"}}}
+    location_data["devices"].append("synthetic-unstructured-pin")
+
     with caplog.at_level(logging.DEBUG):
         _log_startup_device_payloads(location_data, "entry-1", LOCATION_ID)
 
@@ -869,7 +873,10 @@ def test_startup_debug_logging_redacts_private_device_fields(location_data, capl
     assert "Bevegelse stue" not in joined
     assert "Floor 2 - Living room" not in joined
     assert "0015BC001A10CD0A" not in joined
+    assert "synthetic-pin" not in joined
+    assert "synthetic-unstructured-pin" not in joined
     assert "**REDACTED**" in joined
+    assert features["pins"]["states"]["LastPinUsed"]["value"] == "synthetic-pin"
 
 
 async def test_coordinator_update_method_polls_when_websocket_connected(
@@ -2103,6 +2110,78 @@ async def test_websocket_debug_logging_redacts_event_payloads(
     assert "gw-1" not in joined
     assert "model-1" not in joined
     assert "**REDACTED**" in joined
+
+
+async def test_websocket_debug_logging_redacts_lock_access_changes(
+    hass,
+    token_response,
+    location_response,
+    location_data,
+    updated_location_data,
+    caplog,
+):
+    """Websocket logs should redact both incoming and previous access values."""
+    _FakeHomelyWebSocket.reset()
+    config_entry = build_config_entry(options={CONF_ENABLE_WEBSOCKET: True})
+    lock_device = updated_location_data["devices"][2]
+    lock_device["features"]["pins"] = {
+        "states": {"pinSlots": {"value": "synthetic-old-pin"}}
+    }
+    lock_device["features"]["lock"]["states"]["LastTagScanned"] = {
+        "value": "synthetic-old-tag"
+    }
+    await _setup_loaded_entry(
+        hass,
+        config_entry,
+        token_response,
+        location_response,
+        location_data,
+        updated_location_data,
+    )
+    event = {
+        "event": "event",
+        "args": [
+            {
+                "type": "device-state-changed",
+                "data": {
+                    "deviceId": lock_device["id"],
+                    "changes": [
+                        {
+                            "feature": "pins",
+                            "stateName": "pinSlots",
+                            "value": "synthetic-new-pin",
+                        },
+                        {
+                            "feature": "lock",
+                            "stateName": "LastTagScanned",
+                            "value": "synthetic-new-tag",
+                        },
+                        {"feature": "battery", "stateName": "voltage", "value": 7.25},
+                    ],
+                },
+            }
+        ],
+    }
+
+    with caplog.at_level(logging.DEBUG):
+        _FakeHomelyWebSocket.instances[0].on_data_update(event)
+
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components.homely")
+    ]
+    raw = [m for m in messages if m.startswith("WebSocket event payload")]
+    applied = [m for m in messages if m.startswith("Applied websocket device update")]
+    assert raw
+    assert len(applied) == 3
+    for message in raw + applied:
+        for marker in ("synthetic-old-", "synthetic-new-"):
+            assert marker not in message
+    assert any("value=7.25" in message for message in applied)
+    states = config_entry.runtime_data.last_data["devices"][2]["features"]
+    assert states["pins"]["states"]["pinSlots"]["value"] == "synthetic-new-pin"
+    assert states["lock"]["states"]["LastTagScanned"]["value"] == "synthetic-new-tag"
 
 
 def test_debug_redaction_is_case_insensitive():

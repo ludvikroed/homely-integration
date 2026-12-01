@@ -14,6 +14,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .models import HomelyConfigEntry, HomelyRuntimeData
+from .redaction import REDACTED, is_lock_access_change
 from .runtime_state import (
     device_id_snapshot,
     record_last_armed,
@@ -361,6 +362,9 @@ def build_websocket_data_handler(
                         event_details=details,
                     )
                     for change in applied_changes:
+                        access_change = is_lock_access_change(
+                            change.get("feature"), change.get("state_name")
+                        )
                         logger.debug(
                             "Applied websocket device update %s feature=%s state=%s "
                             "value=%s old_value=%s",
@@ -373,8 +377,8 @@ def build_websocket_data_handler(
                             ),
                             change.get("feature"),
                             change.get("state_name"),
-                            change.get("value"),
-                            change.get("old_value"),
+                            REDACTED if access_change else change.get("value"),
+                            REDACTED if access_change else change.get("old_value"),
                         )
                     if _requires_followup_refresh(applied_changes):
                         runtime_data.force_api_refresh_once = True
