@@ -16,6 +16,7 @@ from homeassistant.helpers.update_coordinator import (
 
 from .all_batteries_healthy import HomelyAllBatteriesHealthySensor
 from .device_state import get_current_device, is_device_available
+from .dynamic_entities import async_setup_dynamic_device_entities
 from .models import HomelyConfigEntry, get_entry_runtime_data
 from .naming import (
     build_device_info,
@@ -64,43 +65,41 @@ async def async_setup_entry(
     def _last_data() -> dict[str, Any] | None:
         return runtime_data.last_data
 
-    entities: list[BinarySensorEntity] = []
-
-    devices = data.get("devices", [])
-    if not isinstance(devices, list):
-        devices = []
-
-    for device in devices:
-        if not isinstance(device, dict):
-            continue
-        discovered = discover_device_sensors(device)
-        for sensor_config in discovered:
-            if sensor_config["type"] == "binary_sensor":
-                entities.append(
-                    HomelyBinarySensor(
-                        coordinator,
-                        device,
-                        sensor_config,
-                        _last_data,
-                        location_id=location_id,
-                    )
-                )
+    def _device_entities(device: dict[str, Any]) -> list[BinarySensorEntity]:
+        entities: list[BinarySensorEntity] = [
+            HomelyBinarySensor(
+                coordinator,
+                device,
+                sensor_config,
+                _last_data,
+                location_id=location_id,
+            )
+            for sensor_config in discover_device_sensors(device)
+            if sensor_config["type"] == "binary_sensor"
+        ]
         entities.append(
             HomelyDeviceOnlineSensor(
                 coordinator, device, _last_data, location_id=location_id
             )
         )
-    location_name = (data or {}).get("name", "Location")
-    entities.append(
-        HomelyAllBatteriesHealthySensor(
-            coordinator,
-            str(location_name),
-            location_id,
-            fallback_data_getter=_last_data,
-        )
-    )
+        return entities
 
-    async_add_entities(entities)
+    location_name = (data or {}).get("name", "Location")
+    async_setup_dynamic_device_entities(
+        hass,
+        entry,
+        runtime_data,
+        async_add_entities,
+        _device_entities,
+        static_entities=[
+            HomelyAllBatteriesHealthySensor(
+                coordinator,
+                str(location_name),
+                location_id,
+                fallback_data_getter=_last_data,
+            )
+        ],
+    )
 
 
 class HomelyDeviceOnlineSensor(CoordinatorEntity, BinarySensorEntity):

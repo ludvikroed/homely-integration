@@ -478,14 +478,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomelyConfigEntry) -> bo
     )
 
     handle_device_topology_change = build_device_topology_change_handler(
-        hass=hass,
         entry=entry,
         location_id=location_id,
         logger=_LOGGER,
         runtime_data_getter=_runtime_data,
         ctx=_ctx,
         log_identifier=_log_identifier,
-        save_snapshot=store.async_save,
     )
 
     @callback
@@ -834,6 +832,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomelyConfigEntry) -> b
         if entry_data is not None and callable(retry_unsub):
             retry_unsub()
             entry_data.api_retry_unsub = None
+        settle_unsub = (
+            entry_data.discovery_settle_refresh_unsub
+            if entry_data is not None
+            else None
+        )
+        if entry_data is not None and callable(settle_unsub):
+            settle_unsub()
+            entry_data.discovery_settle_refresh_unsub = None
         ws = entry_data.websocket if entry_data is not None else None
         if ws:
             disconnect = getattr(ws, "disconnect", None)

@@ -18,6 +18,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.homely import (
     _device_id_snapshot,
@@ -232,6 +234,87 @@ async def test_async_setup_entry_loads_runtime_data(
     assert runtime_data.coordinator.data["alarmState"] == "ARMED_AWAY"
     assert runtime_data.last_successful_poll_at is not None
     assert runtime_data.coordinator.config_entry is config_entry
+
+
+async def test_dynamic_discovery_registers_entities_and_cleans_up(
+    hass, token_response, location_data, freezer
+):
+    """Late features register real entities, and unload cancels discovery."""
+    config_entry = build_config_entry()
+    config_entry.add_to_hass(hass)
+    empty_data = deepcopy(location_data)
+    empty_data["devices"] = []
+    get_data = AsyncMock(return_value=(empty_data, 200))
+
+    with (
+        patch(
+            "custom_components.homely.fetch_token_with_reason",
+            AsyncMock(return_value=(token_response, None)),
+        ),
+        patch("custom_components.homely.get_data_with_status", get_data),
+        patch("custom_components.homely.HomelyWebSocket", _FakeHomelyWebSocket),
+        patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload,
+    ):
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+        runtime_data = config_entry.runtime_data
+        coordinator = runtime_data.coordinator
+        registry = er.async_get(hass)
+
+        device_id = "new-lock"
+        provisional = deepcopy(empty_data)
+        provisional["devices"] = [
+            {
+                "id": device_id,
+                "name": "Front door",
+                "modelName": "Unknown",
+                "online": True,
+                "features": {
+                    "diagnostic": {
+                        "states": {"networklinkaddress": {"value": "0000"}}
+                    }
+                },
+            }
+        ]
+        get_data.return_value = (provisional, 200)
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert registry.async_get_entity_id(
+            "binary_sensor", DOMAIN, f"{device_id}_online"
+        )
+
+        runtime_data.websocket.on_data_update(
+            {
+                "type": "device-state-changed",
+                "data": {
+                    "deviceId": device_id,
+                    "changes": [
+                        {"feature": "lock", "stateName": "state", "value": False},
+                        {"feature": "battery", "stateName": "voltage", "value": 5.9},
+                    ],
+                },
+            }
+        )
+        await hass.async_block_till_done()
+
+        lock_id = registry.async_get_entity_id("lock", DOMAIN, f"{device_id}_lock")
+        voltage_id = registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{device_id}_battery_voltage"
+        )
+        assert hass.states.get(lock_id).state == "unlocked"
+        assert hass.states.get(voltage_id).state == "5.9"
+        assert runtime_data.discovery_settle_refresh_unsub is not None
+        reload.assert_not_awaited()
+
+        assert await hass.config_entries.async_unload(config_entry.entry_id)
+        assert runtime_data.discovery_settle_refresh_unsub is None
+        assert not coordinator._listeners
+        assert hass.states.get(lock_id).state == "unavailable"
+        calls_before = get_data.await_count
+        freezer.tick(31)
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+        assert get_data.await_count == calls_before
 
 
 async def test_async_setup_entry_fetches_home_snapshot_once(
@@ -2122,16 +2205,14 @@ def test_debug_redaction_is_case_insensitive():
     }
 
 
-async def test_coordinator_update_method_reload_on_new_device_topology(
+async def test_coordinator_update_method_tracks_new_devices_without_reload(
     hass,
     token_response,
     location_response,
     location_data,
     updated_location_data,
 ):
-    """Device additions should be cached before a controlled entry reload."""
-    from homeassistant.helpers.storage import Store
-
+    """New devices are added dynamically by the platforms, not by reloading."""
     config_entry = build_config_entry()
     changed_data = deepcopy(updated_location_data)
     changed_data["devices"].append(
@@ -2166,55 +2247,7 @@ async def test_coordinator_update_method_reload_on_new_device_topology(
 
     assert result["devices"][-1]["id"] == "new-device-id"
     assert "new-device-id" in runtime_data.tracked_device_ids
-    cached = await Store(hass, 1, f"homely.{LOCATION_ID}").async_load()
-    assert cached is not None
-    assert "new-device-id" in _device_id_snapshot(cached)
-    async_reload.assert_awaited_once_with(config_entry.entry_id)
-    assert runtime_data.topology_reload_pending is False
-
-
-async def test_coordinator_update_method_does_not_double_schedule_topology_reload(
-    hass,
-    token_response,
-    location_response,
-    location_data,
-    updated_location_data,
-):
-    """Repeated topology changes while a reload is pending should not schedule more reloads."""
-    config_entry = build_config_entry()
-    changed_data = deepcopy(updated_location_data)
-    changed_data["devices"].append(
-        {
-            "id": "new-device-id",
-            "name": "Ny sensor",
-            "modelName": "Alarm Motion Sensor 2",
-            "online": True,
-            "features": {},
-        }
-    )
-    await _setup_loaded_entry(
-        hass,
-        config_entry,
-        token_response,
-        location_response,
-        location_data,
-        updated_location_data,
-    )
-    runtime_data = config_entry.runtime_data
-    runtime_data.topology_reload_pending = True
-
-    with patch.object(
-        hass.config_entries,
-        "async_reload",
-        AsyncMock(return_value=True),
-    ) as async_reload, patch(
-        "custom_components.homely.get_data_with_status",
-        AsyncMock(return_value=(changed_data, 200)),
-    ):
-        await runtime_data.coordinator.update_method()
-        await hass.async_block_till_done()
-
-    assert "new-device-id" in runtime_data.tracked_device_ids
+    assert "new-device-id" in _device_id_snapshot(runtime_data.last_data)
     async_reload.assert_not_awaited()
 
 
@@ -2290,55 +2323,6 @@ async def test_coordinator_requires_two_snapshots_before_device_removal(
     device_registry.async_remove_device(registry_device.id)
     await hass.async_block_till_done()
     assert issue_registry.async_get_issue(DOMAIN, issue_id) is None
-
-
-async def test_coordinator_retries_topology_reload_after_reload_failure(
-    hass,
-    token_response,
-    location_response,
-    location_data,
-    updated_location_data,
-):
-    """A failed reload should restore the old snapshot so the next poll retries."""
-    config_entry = build_config_entry()
-    changed_data = deepcopy(updated_location_data)
-    changed_data["devices"].append(
-        {
-            "id": "new-device-id",
-            "name": "New sensor",
-            "modelName": "Alarm Motion Sensor 2",
-            "online": True,
-            "features": {},
-        }
-    )
-    await _setup_loaded_entry(
-        hass,
-        config_entry,
-        token_response,
-        location_response,
-        location_data,
-        updated_location_data,
-    )
-    runtime_data = config_entry.runtime_data
-    original_ids = set(runtime_data.tracked_device_ids)
-
-    with (
-        patch(
-            "custom_components.homely.get_data_with_status",
-            AsyncMock(return_value=(changed_data, 200)),
-        ),
-        patch.object(
-            hass.config_entries,
-            "async_reload",
-            AsyncMock(return_value=False),
-        ) as async_reload,
-    ):
-        await runtime_data.coordinator.update_method()
-        await hass.async_block_till_done()
-
-    async_reload.assert_awaited_once_with(config_entry.entry_id)
-    assert runtime_data.tracked_device_ids == original_ids
-    assert runtime_data.topology_reload_pending is False
 
 
 async def test_coordinator_update_method_refresh_invalid_auth_starts_reauth(
@@ -4152,14 +4136,14 @@ async def test_async_setup_entry_internet_available_callback_does_not_depend_on_
     assert "internet_available event" in ws.request_reconnect_calls
 
 
-async def test_coordinator_update_method_reloads_when_devices_appear_after_empty_setup(
+async def test_coordinator_update_method_tracks_devices_after_empty_setup_without_reload(
     hass,
     token_response,
     location_response,
     location_data,
     updated_location_data,
 ):
-    """Setups that started without devices must reload when the first poll brings them."""
+    """Devices arriving after an empty setup are tracked without reloading the entry."""
     config_entry = build_config_entry()
     await _setup_loaded_entry(
         hass,
@@ -4184,7 +4168,7 @@ async def test_coordinator_update_method_reloads_when_devices_appear_after_empty
         await runtime_data.coordinator.update_method()
         await hass.async_block_till_done()
 
-    async_reload.assert_awaited_once_with(config_entry.entry_id)
+    async_reload.assert_not_awaited()
     assert runtime_data.tracked_device_ids
 
 

@@ -82,7 +82,9 @@ class HomelyRuntimeData:
     tracked_device_ids: set[str] = field(default_factory=set)
     pending_removed_device_ids: set[str] = field(default_factory=set)
     pending_removal_confirmations: int = 0
-    topology_reload_pending: bool = False
+    # One coalesced API refresh shortly after new entities were discovered, to
+    # catch features Homely adds after pairing without a websocket event.
+    discovery_settle_refresh_unsub: Callable[[], None] | None = None
     force_api_refresh_once: bool = False
     partner_code: int | str | None = None
     # Options the entry was loaded with, minus meter multipliers. A change that
