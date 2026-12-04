@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from types import SimpleNamespace
 from typing import Any
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -250,3 +251,8 @@ def build_config_entry(
         unique_id=unique_id,
         version=version,
     )
+
+
+def fake_coordinator(data: Any = None) -> SimpleNamespace:
+    """Return a minimal coordinator stand-in that platform setup can listen to."""
+    return SimpleNamespace(data=data, async_add_listener=lambda _listener: lambda: None)

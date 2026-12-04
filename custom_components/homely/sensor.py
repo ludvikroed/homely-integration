@@ -18,6 +18,7 @@ from homeassistant.helpers.update_coordinator import (
 
 from .const import DOMAIN
 from .device_state import get_current_device, is_device_available
+from .dynamic_entities import async_setup_dynamic_device_entities
 from .meter_multiplier import apply_meter_multiplier, get_meter_multiplier
 from .models import HomelyConfigEntry, get_entry_runtime_data
 from .naming import (
@@ -50,7 +51,6 @@ async def async_setup_entry(
     """Set up sensor entities for Homely devices."""
     runtime_data = get_entry_runtime_data(entry)
     coordinator = runtime_data.coordinator
-    data = coordinator.data or runtime_data.last_data or {}
     location_id = runtime_data.location_id
 
     def _fallback_data_getter() -> dict[str, Any] | None:
@@ -71,37 +71,31 @@ async def async_setup_entry(
         if entity_id:
             entity_registry.async_remove(entity_id)
 
-    entities: list[SensorEntity] = []
-    entities.append(
-        HomelyWebSocketStatusSensor(coordinator, entry, location_id)
+    def _device_entities(device: dict[str, Any]) -> list[SensorEntity]:
+        return [
+            HomelySensor(
+                coordinator,
+                device,
+                sensor_config,
+                fallback_data_getter=_fallback_data_getter,
+                location_id=location_id,
+                meter_multiplier_getter=_meter_multiplier_getter,
+            )
+            for sensor_config in discover_device_sensors(device)
+            if sensor_config["type"] == "sensor"
+        ]
+
+    async_setup_dynamic_device_entities(
+        hass,
+        entry,
+        runtime_data,
+        async_add_entities,
+        _device_entities,
+        static_entities=[
+            HomelyWebSocketStatusSensor(coordinator, entry, location_id),
+            HomelyApiPollStatusSensor(coordinator, entry, location_id),
+        ],
     )
-    entities.append(
-        HomelyApiPollStatusSensor(coordinator, entry, location_id)
-    )
-
-    devices = data.get("devices", [])
-    if not isinstance(devices, list):
-        devices = []
-
-    for device in devices:
-        if not isinstance(device, dict):
-            continue
-        discovered = discover_device_sensors(device)
-
-        for sensor_config in discovered:
-            if sensor_config["type"] == "sensor":
-                entities.append(
-                    HomelySensor(
-                        coordinator,
-                        device,
-                        sensor_config,
-                        fallback_data_getter=_fallback_data_getter,
-                        location_id=location_id,
-                        meter_multiplier_getter=_meter_multiplier_getter,
-                    )
-                )
-
-    async_add_entities(entities)
 
 
 class HomelySensor(CoordinatorEntity, SensorEntity):

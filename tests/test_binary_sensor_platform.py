@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from custom_components.homely.binary_sensor import (
@@ -14,7 +13,7 @@ from custom_components.homely.binary_sensor import (
 )
 from custom_components.homely.models import HomelyRuntimeData
 from custom_components.homely.sensors.discover import discover_device_sensors
-from tests.common import LOCATION_ID, build_config_entry
+from tests.common import LOCATION_ID, build_config_entry, fake_coordinator
 
 
 def test_binary_sensor_platform_declares_parallel_updates():
@@ -147,7 +146,7 @@ async def test_binary_sensor_async_setup_entry_creates_entities(hass, location_d
     """Platform setup should create discovered binary sensors, online sensors and aggregate sensor."""
     config_entry = build_config_entry()
     config_entry.runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data=location_data),
+        coordinator=fake_coordinator(data=location_data),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -170,7 +169,7 @@ async def test_binary_sensor_async_setup_entry_handles_sparse_device_lists(
     """Binary sensor setup should ignore malformed device collections gracefully."""
     config_entry = build_config_entry()
     config_entry.runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data={"name": "JF23", "devices": {}}),
+        coordinator=fake_coordinator(data={"name": "JF23", "devices": {}}),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -186,7 +185,7 @@ async def test_binary_sensor_async_setup_entry_handles_sparse_device_lists(
     ]
 
     config_entry.runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(
+        coordinator=fake_coordinator(
             data={"name": "JF23", "devices": ["broken", location_data["devices"][0]]}
         ),
         access_token="access",

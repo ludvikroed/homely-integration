@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .device_state import get_current_device, is_device_available
+from .dynamic_entities import async_setup_dynamic_device_entities
 from .models import HomelyConfigEntry, get_entry_runtime_data
 from .naming import (
     build_device_info,
@@ -73,30 +74,25 @@ async def async_setup_entry(
     """Set up lock entities for Homely devices."""
     runtime_data = get_entry_runtime_data(entry)
     coordinator = runtime_data.coordinator
-    data = coordinator.data or runtime_data.last_data or {}
 
     def _fallback_data_getter() -> dict[str, Any] | None:
         return runtime_data.last_data
 
-    entities: list[LockEntity] = []
-    devices = data.get("devices", [])
-    if not isinstance(devices, list):
-        devices = []
-
-    for device in devices:
-        if not isinstance(device, dict):
-            continue
-        if _is_lock_device(device):
-            entities.append(
-                HomelyLock(
-                    coordinator,
-                    device,
-                    fallback_data_getter=_fallback_data_getter,
-                    location_id=runtime_data.location_id,
-                )
+    def _device_entities(device: dict[str, Any]) -> list[LockEntity]:
+        if not _is_lock_device(device):
+            return []
+        return [
+            HomelyLock(
+                coordinator,
+                device,
+                fallback_data_getter=_fallback_data_getter,
+                location_id=runtime_data.location_id,
             )
+        ]
 
-    async_add_entities(entities)
+    async_setup_dynamic_device_entities(
+        hass, entry, runtime_data, async_add_entities, _device_entities
+    )
 
 
 class HomelyLock(CoordinatorEntity, LockEntity):
