@@ -160,7 +160,7 @@ The WebSocket status and API poll status are separate. A failed API poll does no
 
 ## Device additions, removals, and Repairs
 
-New devices, and new features on existing devices, get their entities automatically without reloading the integration. This works for both API snapshots and WebSocket updates. Homely often keeps adding a device's features for a few seconds after pairing. To pick these up, the integration fetches one extra snapshot 30 seconds after new entities appear. Several discoveries in that window share a single API request. Features that later disappear keep their existing entities.
+New devices, and new features on existing devices, get their entities automatically without reloading the integration. This works for both API snapshots and WebSocket updates. Homely often keeps adding a device's features for a few seconds after pairing. To pick these up, the integration fetches one extra snapshot 30 seconds after startup with devices or after new entities appear. Several discoveries in that window share a single API request. Features that later disappear keep their existing entities.
 
 A missing device is not accepted from a single snapshot. The same removal must appear in two consecutive valid snapshots. API errors, invalid payloads, and cache fallback do not count as confirmation.
 

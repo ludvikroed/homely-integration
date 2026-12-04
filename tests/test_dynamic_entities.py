@@ -121,7 +121,7 @@ async def test_late_features_are_added_from_websocket_and_settle_refresh(hass):
         # API path: the settle refresh brings the full lock payload.
         assert call_later.call_count == 1
         assert call_later.call_args.args[1] == DISCOVERY_SETTLE_REFRESH_DELAY_SECONDS
-        await call_later.call_args.args[2](None)
+        await call_later.call_args.args[2].target(None)
 
         ids = _unique_ids(added)
         assert f"{LOCK_ID}_lock" in ids
@@ -222,3 +222,19 @@ def test_signature_ignores_value_changes_but_not_missing_values():
 
     device["features"]["diagnostic"]["states"]["networklinkaddress"]["value"] = None
     assert device_discovery_signature(device) != before
+
+
+async def test_alarm_device_class_follows_late_model_without_recreating_entity(hass):
+    device = _just_paired_device()
+    device["features"]["alarm"] = {"states": {"alarm": {"value": False}}}
+    initial = {"name": "Home", "devices": [device]}
+    _, runtime_data, added = await _setup_platforms(hass, initial)
+    alarm = next(entity for entity in added if entity.unique_id == f"{LOCK_ID}_alarm")
+    assert alarm.device_class == "door"
+
+    updated = deepcopy(initial)
+    updated["devices"][0]["modelName"] = "Alarm Motion Sensor 2"
+    runtime_data.coordinator.async_set_updated_data(updated)
+
+    assert alarm.device_class == "motion"
+    assert _unique_ids(added).count(f"{LOCK_ID}_alarm") == 1

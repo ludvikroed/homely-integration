@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HassJob, HomeAssistant, callback
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
@@ -84,7 +84,9 @@ def schedule_discovery_settle_refresh(
 
     # Cancelled in async_unload_entry.
     runtime_data.discovery_settle_refresh_unsub = async_call_later(
-        hass, DISCOVERY_SETTLE_REFRESH_DELAY_SECONDS, _async_settle_refresh
+        hass,
+        DISCOVERY_SETTLE_REFRESH_DELAY_SECONDS,
+        HassJob(_async_settle_refresh, cancel_on_shutdown=True),
     )
 
 

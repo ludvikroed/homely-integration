@@ -317,6 +317,46 @@ async def test_dynamic_discovery_registers_entities_and_cleans_up(
         assert get_data.await_count == calls_before
 
 
+async def test_dynamic_discovery_completes_partial_startup_snapshot(
+    hass, token_response, location_data, freezer
+):
+    """A REST-only feature is discovered after an incomplete startup snapshot."""
+    config_entry = build_config_entry()
+    config_entry.add_to_hass(hass)
+    full_data = deepcopy(location_data)
+    lock_device = full_data["devices"][2]
+    full_data["devices"] = [lock_device]
+    partial_data = deepcopy(full_data)
+    partial_data["devices"][0]["modelName"] = "Unknown"
+    partial_data["devices"][0]["features"] = {}
+    get_data = AsyncMock(side_effect=[(partial_data, 200), (full_data, 200)])
+
+    with (
+        patch(
+            "custom_components.homely.fetch_token_with_reason",
+            AsyncMock(return_value=(token_response, None)),
+        ),
+        patch("custom_components.homely.get_data_with_status", get_data),
+        patch("custom_components.homely.HomelyWebSocket", _FakeHomelyWebSocket),
+        patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload,
+    ):
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+        registry = er.async_get(hass)
+        unique_id = f"{lock_device['id']}_lock"
+        assert registry.async_get_entity_id("lock", DOMAIN, unique_id) is None
+        assert get_data.await_count == 1
+
+        freezer.tick(31)
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+
+        assert registry.async_get_entity_id("lock", DOMAIN, unique_id)
+        assert get_data.await_count == 2
+        assert config_entry.runtime_data.discovery_settle_refresh_unsub is None
+        reload.assert_not_awaited()
+
+
 async def test_async_setup_entry_fetches_home_snapshot_once(
     hass,
     token_response,

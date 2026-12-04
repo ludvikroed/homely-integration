@@ -188,6 +188,9 @@ class HomelyBinarySensor(CoordinatorEntity, BinarySensorEntity):
             sensor_config.get("enabled_default", True)
         )
 
+        self._get_device_class: Callable[[dict[str, Any]], BinarySensorDeviceClass] | None = (
+            sensor_config.get("get_device_class")
+        )
         device_class = sensor_config.get("resolved_device_class")
         if device_class is None:
             device_class = sensor_config.get("device_class")
@@ -212,6 +215,15 @@ class HomelyBinarySensor(CoordinatorEntity, BinarySensorEntity):
         if data is None and self._fallback_data_getter is not None:
             data = self._fallback_data_getter()
         return get_current_device(data, self._device_id)
+
+    @property
+    def device_class(self) -> BinarySensorDeviceClass | None:
+        """Resolve model-dependent classes from the latest device snapshot."""
+        if self._get_device_class is not None:
+            device = self._get_current_device()
+            if device is not None:
+                return self._get_device_class(device)
+        return super().device_class
 
     @property
     def available(self) -> bool:

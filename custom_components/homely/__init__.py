@@ -38,6 +38,7 @@ from .const import (
     OPTION_KEYS,
 )
 from .coordinator_runtime import build_async_update_data, schedule_api_error_retry
+from .dynamic_entities import schedule_discovery_settle_refresh
 from .logging_helpers import (
     _ctx,
     _json_debug,
@@ -691,6 +692,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomelyConfigEntry) -> bo
         )
     _reenable_integration_disabled_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # The initial snapshot can catch pairing in progress before any websocket
+    # event. Share the same follow-up timer used for later discoveries.
+    if runtime_data.tracked_device_ids:
+        schedule_discovery_settle_refresh(hass, entry, runtime_data)
     _schedule_pending_location_imports(hass, entry)
     @callback
     def _handle_device_registry_updated(

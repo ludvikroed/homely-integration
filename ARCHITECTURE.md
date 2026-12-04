@@ -137,8 +137,9 @@ flowchart TD
 Nye enheter og nye features på kjente enheter oppdages uten reload: hver
 plattform (sensor, binary_sensor, lock, number) lytter på coordinatoren via
 `dynamic_entities.py` og legger kun til entiteter med ukjent `unique_id`.
-Dette dekker både API-refresh og WebSocket-oppdateringer. Når nye entiteter
-dukker opp planlegges én samlet API-refresh etter 30 s, slik at features
+Dette dekker både API-refresh og WebSocket-oppdateringer. Ved oppstart med
+enheter og når nye entiteter dukker opp planlegges én samlet API-refresh
+etter 30 s, slik at features
 Homely legger til etter paring uten WebSocket-event også fanges opp.
 
 ---
