@@ -5,6 +5,8 @@ from __future__ import annotations
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from custom_components.homely.diagnostics import async_get_config_entry_diagnostics
 from custom_components.homely.models import HomelyRuntimeData
 from tests.common import LOCATION_ID, build_config_entry
@@ -87,6 +89,34 @@ async def test_diagnostics_falls_back_to_last_successful_api_dump(hass, location
 
     assert diagnostics["runtime"]["api_dump"]["name"] == "JF23"
     assert diagnostics["runtime"]["api_dump"]["devices"][0]["name"] == "Bevegelse stue"
+
+
+@pytest.mark.parametrize("use_cached_data", [False, True])
+async def test_diagnostics_redact_lock_access_data(hass, location_data, use_cached_data):
+    """Lock access data must not appear in either source of diagnostics."""
+    features = location_data["devices"][2]["features"]
+    features["pins"] = {"states": {"pinSlots": {"value": "synthetic-pin"}}}
+    features["lock"]["states"]["lAsTtAgScAnNeD"] = {"value": "synthetic-tag"}
+    config_entry = build_config_entry()
+    config_entry.runtime_data = HomelyRuntimeData(
+        coordinator=SimpleNamespace(
+            data=None if use_cached_data else location_data,
+            last_update_success=not use_cached_data,
+        ),
+        access_token="access-token",
+        refresh_token="refresh-token",
+        expires_at=0,
+        location_id=LOCATION_ID,
+        last_data=location_data,
+    )
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, config_entry)
+
+    redacted_features = diagnostics["runtime"]["api_dump"]["devices"][2]["features"]
+    assert redacted_features["pins"] == "**REDACTED**"
+    assert redacted_features["lock"]["states"]["lAsTtAgScAnNeD"] == "**REDACTED**"
+    assert redacted_features["lock"]["states"]["state"]["value"] is True
+    assert features["pins"]["states"]["pinSlots"]["value"] == "synthetic-pin"
 
 
 async def test_diagnostics_redact_alarm_event_user_metadata(hass, location_data):
