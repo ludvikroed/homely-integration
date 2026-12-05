@@ -25,7 +25,6 @@ class RefreshTokenResult:
     reason: str | None = None
     status: int | None = None
     detail: str | None = None
-    body_preview: str | None = None
 
 
 def clear_last_refresh_token_result() -> None:
@@ -44,12 +43,6 @@ def _set_last_refresh_token_result(result: RefreshTokenResult) -> RefreshTokenRe
     return result
 
 
-def _payload_preview(payload: Any) -> str | None:
-    """Return a compact preview of a parsed payload for diagnostics."""
-    preview = repr(payload).strip()
-    return preview[:200] or None
-
-
 def describe_refresh_token_failure(result: RefreshTokenResult | None) -> str:
     """Return a compact string that explains a refresh-token failure."""
     if result is None:
@@ -62,8 +55,6 @@ def describe_refresh_token_failure(result: RefreshTokenResult | None) -> str:
         parts.append(f"status={result.status}")
     if result.detail:
         parts.append(f"detail={result.detail}")
-    if result.body_preview:
-        parts.append(f"body_preview={result.body_preview!r}")
     return " ".join(parts)
 
 
@@ -104,8 +95,6 @@ async def fetch_refresh_token_details(
                 response=None,
                 reason=sdk_result.reason,
                 status=sdk_result.status,
-                detail=sdk_result.detail,
-                body_preview=sdk_result.body_preview,
             )
         )
 
@@ -116,7 +105,6 @@ async def fetch_refresh_token_details(
                 reason="invalid_payload",
                 status=sdk_result.status,
                 detail=f"unexpected payload type={type(response_data).__name__}",
-                body_preview=_payload_preview(response_data),
             )
         )
 
@@ -129,7 +117,6 @@ async def fetch_refresh_token_details(
                 reason="invalid_payload",
                 status=sdk_result.status,
                 detail="missing access_token or expires_in",
-                body_preview=_payload_preview(response_data),
             )
         )
 
@@ -141,8 +128,7 @@ async def fetch_refresh_token_details(
                 response=None,
                 reason="invalid_payload",
                 status=sdk_result.status,
-                detail=f"invalid_expires_in value={expires_in!r}",
-                body_preview=_payload_preview(response_data),
+                detail="invalid_expires_in",
             )
         )
 

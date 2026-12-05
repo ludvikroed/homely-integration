@@ -42,3 +42,20 @@ def redact_payload(value: Any, extra_keys: Collection[str] = ()) -> Any:
     if isinstance(value, list):
         return [redact_payload(item, extra_keys) for item in value]
     return value
+
+
+def snapshot_without_lock_access(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Copy a snapshot, dropping access features and states before storage."""
+    return {
+        key: _without_lock_access(value)
+        for key, value in snapshot.items()
+        if _casefold(key) not in _ACCESS_KEYS
+    }
+
+
+def _without_lock_access(value: Any) -> Any:
+    if isinstance(value, dict):
+        return snapshot_without_lock_access(value)
+    if isinstance(value, list):
+        return [_without_lock_access(item) for item in value]
+    return value

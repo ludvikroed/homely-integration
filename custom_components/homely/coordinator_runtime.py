@@ -641,15 +641,12 @@ def build_async_update_data(
                     try:
                         new_expires_in_seconds = int(new_expires_in)
                     except (TypeError, ValueError):
-                        refresh_failure = (
-                            f"reason=invalid_expires_in value={new_expires_in!r}"
-                        )
+                        refresh_failure = "reason=invalid_expires_in"
                         _log_auth_issue(
                             "Token refresh returned invalid expires_in; trying full login",
                             kind="malformed_auth_response",
                             used_cache=True,
                             refresh_failure=refresh_failure,
-                            detail=repr(new_expires_in),
                         )
                         recovered_token, cached_data = await _perform_full_login(
                             refresh_failure
