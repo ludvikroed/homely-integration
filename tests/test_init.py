@@ -12,6 +12,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
@@ -27,7 +28,6 @@ from custom_components.homely import (
     _pending_import_locations,
     _redact_for_debug_logging,
     _schedule_pending_location_imports,
-    api,
     async_migrate_entry,
     async_reload_entry,
     async_remove_config_entry_device,
@@ -48,6 +48,7 @@ from custom_components.homely.const import (
 from custom_components.homely.models import HomelyRuntimeData
 from custom_components.homely.repairs import missing_devices_issue_id
 from tests.common import LOCATION_ID, SECOND_LOCATION_ID, build_config_entry
+from tests.test_api import _FakeResponse, _FakeSession
 
 
 class _FakeHomelyWebSocket:
@@ -1298,6 +1299,47 @@ async def test_async_setup_entry_registers_websocket_watchdog_only(
     )
 
     assert tracked_intervals == [timedelta(minutes=1)]
+
+
+@pytest.mark.parametrize("legacy_cache", [False, True])
+async def test_startup_persists_snapshot_without_lock_access_data(
+    hass, token_response, location_response, location_data, legacy_cache
+):
+    """New snapshots and previously saved snapshots omit lock access data."""
+    from homeassistant.helpers.storage import Store
+
+    snapshot = deepcopy(location_data)
+    lock_features = snapshot["devices"][2]["features"]
+    lock_features["PiNs"] = {"states": {"LastPinUsed": {"value": "synthetic-pin"}}}
+    lock_features["lock"]["states"]["LastTagScanned"] = {"value": "synthetic-tag"}
+    store = Store(hass, 1, f"homely.{LOCATION_ID}")
+    if legacy_cache:
+        await store.async_save(snapshot)
+
+    entry = build_config_entry()
+    await _setup_loaded_entry(
+        hass,
+        entry,
+        token_response,
+        location_response,
+        location_data,
+        snapshot,
+        extra_patches=(
+            patch(
+                "custom_components.homely.get_data_with_status",
+                AsyncMock(return_value=({}, 503) if legacy_cache else (snapshot, 200)),
+            ),
+        ),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    saved = await store.async_load()
+    assert saved is not None
+    features = saved["devices"][2]["features"]
+    assert "PiNs" not in features
+    assert "LastTagScanned" not in features["lock"]["states"]
+    assert features["lock"]["states"]["state"] == lock_features["lock"]["states"]["state"]
+    assert "PiNs" in lock_features
 
 
 async def test_async_setup_entry_polls_initially_even_with_cached_snapshot(
@@ -2884,7 +2926,7 @@ async def test_coordinator_update_method_refresh_response_invalid_expires_uses_c
     assert "Please open a GitHub issue if this keeps happening." in joined
 
 
-async def test_coordinator_update_method_logs_refresh_failure_detail_and_body_preview(
+async def test_coordinator_update_method_logs_safe_refresh_failure_details(
     hass,
     token_response,
     location_response,
@@ -2892,7 +2934,7 @@ async def test_coordinator_update_method_logs_refresh_failure_detail_and_body_pr
     updated_location_data,
     caplog,
 ):
-    """Refresh failure logs should keep structured SDK diagnostics visible."""
+    """Refresh failure logs should omit response content."""
     config_entry = build_config_entry()
     await _setup_loaded_entry(
         hass,
@@ -2911,23 +2953,15 @@ async def test_coordinator_update_method_logs_refresh_failure_detail_and_body_pr
         update_token=MagicMock(),
         disconnect=AsyncMock(),
     )
-    refresh_snapshot = api.RefreshTokenResult(
-        response=None,
-        reason="invalid_payload",
-        status=200,
-        detail="missing access_token or expires_in",
-        body_preview="{'access_token': 'token'}",
+    session = _FakeSession(
+        post_response=_FakeResponse(
+            status=200, json_data={"access_token": "synthetic-refresh-response-value"}
+        )
     )
 
     with (
-        caplog.at_level(logging.WARNING), patch(
-            "custom_components.homely.fetch_refresh_token",
-            AsyncMock(return_value=None),
-        ),
-        patch(
-            "custom_components.homely.get_last_refresh_token_result",
-            return_value=refresh_snapshot,
-        ),
+        caplog.at_level(logging.WARNING),
+        patch("custom_components.homely.api.async_get_clientsession", return_value=session),
         patch(
             "custom_components.homely.fetch_token_with_reason",
             AsyncMock(return_value=(None, "cannot_connect")),
@@ -2939,9 +2973,9 @@ async def test_coordinator_update_method_logs_refresh_failure_detail_and_body_pr
     joined = "\n".join(record.getMessage() for record in caplog.records)
     assert "kind=malformed_auth_response" in joined
     assert "reason=invalid_payload" in joined
-    assert "detail=missing access_token or expires_in" in joined
-    assert "body_preview=" in joined
-    assert "{'access_token': 'token'}" in joined
+    assert "status=200" in joined
+    assert "body_preview=" not in joined
+    assert "synthetic-refresh-response-value" not in joined
     assert "Please open a GitHub issue if this keeps happening." in joined
 
 
@@ -4399,7 +4433,11 @@ async def test_coordinator_listener_uses_delayed_store_save(
     immediate_save.assert_not_awaited()
     # The delayed-save callback must return the freshest runtime data.
     data_func = delay_save.call_args.args[0]
-    assert data_func() is runtime_data.last_data
+    lock_features = runtime_data.last_data["devices"][2]["features"]
+    lock_features["tags"] = {"states": {"LastTagScanned": {"value": "synthetic-tag"}}}
+    saved = data_func()
+    assert "tags" not in saved["devices"][2]["features"]
+    assert "tags" in lock_features
 
 
 async def test_coordinator_listener_coalesces_delayed_saves(
