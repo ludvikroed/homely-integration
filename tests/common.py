@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from importlib.util import find_spec
 from types import SimpleNamespace
 from typing import Any
-
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.homely.const import (
     CONF_LOCATION_ID,
@@ -14,6 +13,14 @@ from custom_components.homely.const import (
     CONF_USERNAME,
     DOMAIN,
 )
+
+if find_spec("pytest_homeassistant") is not None:
+    from pytest_homeassistant import common as ha_test_helpers
+else:
+    from pytest_homeassistant_custom_component import common as ha_test_helpers
+
+MockConfigEntry = ha_test_helpers.MockConfigEntry
+async_fire_time_changed = ha_test_helpers.async_fire_time_changed
 
 USERNAME = "user@example.com"
 PASSWORD = "super-secret"

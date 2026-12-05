@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypedDict
 
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.util import slugify
@@ -92,17 +92,20 @@ def build_suggested_object_id(
     return "_".join(tokens)
 
 
+class _ModelInfo(TypedDict, total=False):
+    model_id: str
+
+
 def build_device_info(device: Mapping[str, Any]) -> DeviceInfo:
     """Build the device registry entry for a physical Homely device."""
-    info = DeviceInfo(
+    model_id = device.get("modelId")
+    model_info: _ModelInfo = {"model_id": str(model_id)} if model_id else {}
+    return DeviceInfo(
         identifiers={(DOMAIN, str(device.get("id")))},
         name=get_device_display_name(device),
         manufacturer="Homely",
         model=device.get("modelName"),
         serial_number=device.get("serialNumber"),
         suggested_area=get_device_area(device),
+        **model_info,
     )
-    model_id = device.get("modelId")
-    if model_id:
-        info["model_id"] = str(model_id)
-    return info

@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import HomeAssistant
@@ -26,6 +25,13 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 LOCATION_SELECTION_ALL = "__all_locations__"
+
+
+if TYPE_CHECKING:
+    import probatio as vol
+else:
+    # Home Assistant 2026.9+ aliases voluptuous to Probatio at runtime.
+    import voluptuous as vol
 
 
 def _all_homes_label(hass: HomeAssistant | None) -> str:

@@ -9,7 +9,8 @@ from unittest.mock import MagicMock
 
 from homeassistant.components.alarm_control_panel.const import AlarmControlPanelState
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.device_registry import DeviceEntryType
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.typing import UNDEFINED
 from homeassistant.util import dt as dt_util
 
 from custom_components.homely.alarm_control_panel import (
@@ -44,6 +45,14 @@ from custom_components.homely.sensor import (
 )
 from custom_components.homely.sensors.discover import discover_device_sensors
 from tests.common import LOCATION_ID, build_config_entry
+
+
+def _device_info_value(info: DeviceInfo, field: str):
+    """Read a device field across Home Assistant's registry representations."""
+    if isinstance(info, dict):
+        return info.get(field)
+    value = getattr(info, field)
+    return None if value is UNDEFINED else value
 
 
 def test_alarm_panel_maps_known_alarm_states(location_data):
@@ -144,9 +153,9 @@ def test_location_level_entities_use_service_device_type(hass, location_data):
         coordinator, config_entry, LOCATION_ID
     )
 
-    assert alarm_entity.device_info["entry_type"] is DeviceEntryType.SERVICE
-    assert battery_entity.device_info["entry_type"] is DeviceEntryType.SERVICE
-    assert websocket_entity.device_info["entry_type"] is DeviceEntryType.SERVICE
+    assert _device_info_value(alarm_entity.device_info, "entry_type") is DeviceEntryType.SERVICE
+    assert _device_info_value(battery_entity.device_info, "entry_type") is DeviceEntryType.SERVICE
+    assert _device_info_value(websocket_entity.device_info, "entry_type") is DeviceEntryType.SERVICE
 
 
 def test_alarm_and_lock_platforms_declare_parallel_updates():
@@ -339,7 +348,7 @@ def test_api_connection_sensor_reports_last_poll_status():
         "retry_status_code": 429,
         "retry_delay_seconds": 180,
     }
-    assert entity.device_info["entry_type"] is DeviceEntryType.SERVICE
+    assert _device_info_value(entity.device_info, "entry_type") is DeviceEntryType.SERVICE
 
 
 def test_all_batteries_healthy_sensor_uses_cached_snapshot_when_poll_data_missing(
@@ -540,5 +549,5 @@ def test_device_info_exposes_model_id(location_data):
 
     entity = HomelySensor(coordinator, device, sensor_config, location_id=LOCATION_ID)
     assert entity.device_info is not None
-    assert entity.device_info["model_id"] == "model-123"
-    assert "via_device" not in entity.device_info
+    assert _device_info_value(entity.device_info, "model_id") == "model-123"
+    assert _device_info_value(entity.device_info, "via_device") is None

@@ -1,0 +1,6 @@
+pytest
+pytest-asyncio
+pytest-cov
+mypy
+ruff
+python-homely==0.1.11
