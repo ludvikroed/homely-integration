@@ -10,12 +10,12 @@ REDACTED = "**REDACTED**"
 _ACCESS_KEYS = {"pins", "tags", "lastpinused", "lasttagscanned"}
 
 
-def _casefold(value: Any) -> Any:
-    """Return a casefolded string, or the value unchanged."""
-    return value.casefold() if isinstance(value, str) else value
+def _casefold(value: object) -> str | None:
+    """Return a casefolded string for a textual key or field."""
+    return value.casefold() if isinstance(value, str) else None
 
 
-def is_lock_access_change(feature: Any, state_name: Any) -> bool:
+def is_lock_access_change(feature: object, state_name: object) -> bool:
     """Return whether a feature/state pair carries lock access data."""
     return _casefold(feature) in _ACCESS_KEYS or _casefold(state_name) in _ACCESS_KEYS
 
