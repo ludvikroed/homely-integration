@@ -128,11 +128,19 @@ flowchart TD
     PROCESSDATA[Preserve alarm state\nhvis mangler i ny data] --> UPDLAST[Oppdater runtime_data.last_data]
     UPDLAST --> TOPO[Sjekk device topology\nadded/removed devices?]
     TOPO --> TOPOCHG{Endring?}
-    TOPOCHG -->|Ja| RELOAD[Schedule entry reload\nfor å oppdage nye enheter]
+    TOPOCHG -->|Ja| TRACK[Oppdater tracked_device_ids\nlogg added/removed]
     TOPOCHG -->|Nei| SAVEDATA
-    RELOAD --> SAVEDATA
+    TRACK --> SAVEDATA
     SAVEDATA[Lagre til HA Storage] --> DONE([return updated\nasync_update_listeners])
 ```
+
+Nye enheter og nye features på kjente enheter oppdages uten reload: hver
+plattform (sensor, binary_sensor, lock, number) lytter på coordinatoren via
+`dynamic_entities.py` og legger kun til entiteter med ukjent `unique_id`.
+Dette dekker både API-refresh og WebSocket-oppdateringer. Ved oppstart med
+enheter og når nye entiteter dukker opp planlegges én samlet API-refresh
+etter 30 s, slik at features
+Homely legger til etter paring uten WebSocket-event også fanges opp.
 
 ---
 
@@ -283,7 +291,7 @@ flowchart TD
         WO["websocket: HomelyWebSocket | None"]
         WS2["WS-state\nws_status · ws_status_reason\nlast_disconnect_reason"]
         TM["Tidsstempler (monotonic)\nlast_successful_poll\nlast_data_activity\nlast_websocket_event"]
-        FL["Flagg\napi_available · force_api_refresh_once\ntopology_reload_pending"]
+        FL["Flagg\napi_available · force_api_refresh_once\ndiscovery_settle_refresh_unsub"]
         DV["tracked_device_ids: set[str]"]
         CO["coordinator: DataUpdateCoordinator"]
     end

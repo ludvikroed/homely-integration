@@ -14,6 +14,7 @@ from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
 )
 
+from .dynamic_entities import async_setup_dynamic_device_entities
 from .meter_multiplier import (
     METER_MULTIPLIER_MAX,
     METER_MULTIPLIER_MIN,
@@ -42,16 +43,14 @@ async def async_setup_entry(
     """Set up a meter multiplier setting for each HAN meter."""
     runtime_data = get_entry_runtime_data(entry)
     coordinator = runtime_data.coordinator
-    data = coordinator.data or runtime_data.last_data or {}
 
-    devices = data.get("devices", [])
-    if not isinstance(devices, list):
-        devices = []
+    def _device_entities(device: dict[str, Any]) -> list[NumberEntity]:
+        if not _has_metering(device):
+            return []
+        return [HomelyMeterMultiplierNumber(coordinator, entry, device)]
 
-    async_add_entities(
-        HomelyMeterMultiplierNumber(coordinator, entry, device)
-        for device in devices
-        if isinstance(device, dict) and _has_metering(device)
+    async_setup_dynamic_device_entities(
+        hass, entry, runtime_data, async_add_entities, _device_entities
     )
 
 

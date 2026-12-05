@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any, Protocol
 
@@ -32,7 +32,6 @@ type IdentifierFormatter = Callable[[Any], str | None]
 type JsonDebugFormatter = Callable[[Any], str]
 type RedactionHelper = Callable[[Any], Any]
 type WebSocketApplyCallable = Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]]
-type SnapshotSaver = Callable[[dict[str, Any]], Awaitable[None]]
 
 WEBSOCKET_CONNECTED_FALLBACK_POLL_INTERVAL = timedelta(hours=24)
 WEBSOCKET_HEALTH_WATCHDOG_INTERVAL = timedelta(minutes=1)
@@ -106,62 +105,27 @@ async def _delayed_api_refresh_if_websocket_still_down(
 
 def build_device_topology_change_handler(
     *,
-    hass: HomeAssistant,
     entry: HomelyConfigEntry,
     location_id: str | int,
     logger: logging.Logger,
     runtime_data_getter: RuntimeDataGetter,
     ctx: ContextBuilder,
     log_identifier: IdentifierFormatter,
-    save_snapshot: SnapshotSaver,
 ) -> Callable[[dict[str, Any]], None]:
-    """Build a handler that reloads the entry when device topology changes."""
+    """Build a handler that tracks device topology changes.
 
-    async def _reload_for_device_topology_change(
-        pending_runtime: HomelyRuntimeData,
-        previous_ids: set[str],
-        updated_data: dict[str, Any],
-    ) -> None:
-        """Reload the entry once when the device list changes."""
-        current_runtime = runtime_data_getter()
-        if current_runtime is not pending_runtime:
-            return
-
-        reload_succeeded = False
-        try:
-            await save_snapshot(updated_data)
-            logger.info(
-                "Reloading Homely entry after device topology change %s",
-                ctx(entry.entry_id, location_id),
-            )
-            reload_succeeded = bool(
-                await hass.config_entries.async_reload(entry.entry_id)
-            )
-        except Exception as err:
-            logger.warning(
-                "Failed to reload Homely entry after device topology change %s: %s",
-                ctx(entry.entry_id, location_id),
-                err,
-            )
-        finally:
-            current_runtime = runtime_data_getter()
-            if current_runtime is pending_runtime:
-                if not reload_succeeded:
-                    current_runtime.tracked_device_ids = previous_ids
-                current_runtime.topology_reload_pending = False
+    Platforms add entities for new devices dynamically, so topology changes
+    no longer reload the entry; removed devices stay for manual cleanup.
+    """
 
     def _handle_device_topology_change(updated_data: dict[str, Any]) -> None:
-        """Detect added or removed devices and schedule a reload when needed."""
+        """Track added or removed devices for diagnostics and logging."""
         runtime_data = runtime_data_getter()
         if runtime_data is None:
             return
 
         updated_ids = device_id_snapshot(updated_data)
         previous_ids = runtime_data.tracked_device_ids
-        # An empty previous snapshot means setup ran without any devices (e.g.
-        # websocket-only fallback with no cached data), so the platforms were
-        # set up empty. The first poll that brings devices must still trigger
-        # a reload, otherwise device entities are never created.
         if updated_ids == previous_ids:
             return
 
@@ -183,31 +147,12 @@ def build_device_topology_change_handler(
                 [log_identifier(device_id) for device_id in removed],
             )
 
-        if not added:
+        if removed:
             logger.info(
                 "Keeping stale Home Assistant device entries for manual removal %s removed_count=%s",
                 ctx(entry.entry_id, location_id),
                 len(removed),
             )
-            return
-
-        if runtime_data.topology_reload_pending:
-            logger.debug(
-                "Device topology changed again while reload is pending %s added_count=%s removed_count=%s",
-                ctx(entry.entry_id, location_id),
-                len(added),
-                len(removed),
-            )
-            return
-
-        runtime_data.topology_reload_pending = True
-        hass.async_create_task(
-            _reload_for_device_topology_change(
-                runtime_data,
-                previous_ids,
-                updated_data,
-            )
-        )
 
     return _handle_device_topology_change
 
