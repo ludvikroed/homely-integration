@@ -6,6 +6,8 @@ import json
 import logging
 from typing import Any
 
+from .redaction import redact_payload
+
 _LOG_REDACT_KEYS = {
     "deviceid",
     "gatewayid",
@@ -59,18 +61,7 @@ def _json_debug(value: Any) -> str:
 
 def _redact_for_debug_logging(value: Any) -> Any:
     """Return a version of nested payloads suitable for debug logging."""
-    if isinstance(value, dict):
-        return {
-            key: (
-                "**REDACTED**"
-                if isinstance(key, str) and key.casefold() in _LOG_REDACT_KEYS
-                else _redact_for_debug_logging(item)
-            )
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_redact_for_debug_logging(item) for item in value]
-    return value
+    return redact_payload(value, _LOG_REDACT_KEYS)
 
 
 def _log_startup_device_payloads(
@@ -101,10 +92,10 @@ def _log_startup_device_payloads(
     for index, device in enumerate(devices, start=1):
         if not isinstance(device, dict):
             logger.debug(
-                "Startup API device payload #%s is not an object %s payload=%r",
+                "Startup API device payload #%s is not an object %s type=%s",
                 index,
                 _ctx(entry_id, location_id_str),
-                device,
+                type(device).__name__,
             )
             continue
 
