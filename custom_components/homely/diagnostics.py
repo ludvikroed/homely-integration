@@ -8,6 +8,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from .models import HomelyConfigEntry, get_entry_runtime_data
+from .redaction import redact_payload
 from .runtime_state import runtime_observability_snapshot
 
 _ENTRY_REDACT_KEYS = {
@@ -59,7 +60,7 @@ async def async_get_config_entry_diagnostics(
             "coordinator_last_update_success": runtime_data.coordinator.last_update_success,
             "observability": runtime_observability_snapshot(runtime_data),
             "api_dump": (
-                async_redact_data(api_dump, _API_DUMP_REDACT_KEYS)
+                async_redact_data(redact_payload(api_dump), _API_DUMP_REDACT_KEYS)
                 if isinstance(api_dump, dict)
                 else api_dump
             ),

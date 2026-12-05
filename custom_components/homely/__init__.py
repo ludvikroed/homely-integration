@@ -38,6 +38,7 @@ from .const import (
     OPTION_KEYS,
 )
 from .coordinator_runtime import build_async_update_data, schedule_api_error_retry
+from .dynamic_entities import schedule_discovery_settle_refresh
 from .logging_helpers import (
     _ctx,
     _json_debug,
@@ -49,6 +50,7 @@ from .logging_helpers import (
 )
 from .meter_multiplier import options_without_meter_multipliers
 from .models import HomelyConfigEntry, HomelyRuntimeData
+from .redaction import snapshot_without_lock_access
 from .repairs import (
     async_delete_missing_devices_issue,
     async_sync_missing_devices_issue,
@@ -424,9 +426,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomelyConfigEntry) -> bo
             )
             data = None
     seed_without_poll = False
-    save_initial_data = False
+    initial_storage_snapshot: dict[str, Any] | None = None
     if initial_fetch_deferred:
         assert data is not None
+        cleaned = snapshot_without_lock_access(data)
+        if cleaned != data:
+            initial_storage_snapshot = cleaned
+        data = cleaned
         seed_without_poll = True
         initial_alarm_state = _get_alarm_state(data)
         if initial_alarm_state is not None:
@@ -457,7 +463,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomelyConfigEntry) -> bo
         if initial_alarm_state is not None:
             _set_alarm_state(data, initial_alarm_state)
         _log_startup_device_payloads(data, entry_id, location_id)
-        save_initial_data = True
+        initial_storage_snapshot = snapshot_without_lock_access(data)
 
     def _runtime_data() -> HomelyRuntimeData | None:
         """Return runtime data only while the entry is still loaded."""
@@ -478,14 +484,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomelyConfigEntry) -> bo
     )
 
     handle_device_topology_change = build_device_topology_change_handler(
-        hass=hass,
         entry=entry,
         location_id=location_id,
         logger=_LOGGER,
         runtime_data_getter=_runtime_data,
         ctx=_ctx,
         log_identifier=_log_identifier,
-        save_snapshot=store.async_save,
     )
 
     @callback
@@ -581,10 +585,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomelyConfigEntry) -> bo
                 status_code=initial_fetch_status,
             )
     entry.runtime_data = runtime_data
-    if save_initial_data:
+    if initial_storage_snapshot is not None:
         entry.async_create_background_task(
             hass,
-            store.async_save(data),
+            store.async_save(initial_storage_snapshot),
             "homely initial data cache save",
         )
 
@@ -605,7 +609,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomelyConfigEntry) -> bo
             return
         last_save_scheduled_monotonic = now
         store.async_delay_save(
-            lambda: runtime_data.last_data, STORE_SAVE_DELAY_SECONDS
+            lambda: snapshot_without_lock_access(runtime_data.last_data),
+            STORE_SAVE_DELAY_SECONDS,
         )
 
     entry.async_create_background_task(
@@ -693,6 +698,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomelyConfigEntry) -> bo
         )
     _reenable_integration_disabled_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # The initial snapshot can catch pairing in progress before any websocket
+    # event. Share the same follow-up timer used for later discoveries.
+    if runtime_data.tracked_device_ids:
+        schedule_discovery_settle_refresh(hass, entry, runtime_data)
     _schedule_pending_location_imports(hass, entry)
     @callback
     def _handle_device_registry_updated(
@@ -834,6 +843,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomelyConfigEntry) -> b
         if entry_data is not None and callable(retry_unsub):
             retry_unsub()
             entry_data.api_retry_unsub = None
+        settle_unsub = (
+            entry_data.discovery_settle_refresh_unsub
+            if entry_data is not None
+            else None
+        )
+        if entry_data is not None and callable(settle_unsub):
+            settle_unsub()
+            entry_data.discovery_settle_refresh_unsub = None
         ws = entry_data.websocket if entry_data is not None else None
         if ws:
             disconnect = getattr(ws, "disconnect", None)

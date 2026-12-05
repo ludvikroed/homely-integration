@@ -14,7 +14,7 @@ from custom_components.homely.lock import (
     _is_lock_device,
     async_setup_entry,
 )
-from tests.common import LOCATION_ID, build_config_entry
+from tests.common import LOCATION_ID, build_config_entry, fake_coordinator
 
 
 def test_lock_bool_coercion_and_detection(location_data):
@@ -31,7 +31,7 @@ def test_lock_bool_coercion_and_detection(location_data):
 async def test_lock_setup_entry_handles_sparse_device_payloads(hass, location_data):
     """Lock setup should ignore invalid device collections and payloads."""
     entry = build_config_entry()
-    coordinator = SimpleNamespace(data={"devices": "not-a-list"})
+    coordinator = fake_coordinator(data={"devices": "not-a-list"})
     entry.runtime_data = SimpleNamespace(
         coordinator=coordinator, last_data={}, location_id=LOCATION_ID
     )

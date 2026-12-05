@@ -16,7 +16,7 @@ from custom_components.homely.sensor import (
     async_setup_entry,
 )
 from custom_components.homely.sensors.discover import discover_device_sensors
-from tests.common import LOCATION_ID, build_config_entry
+from tests.common import LOCATION_ID, build_config_entry, fake_coordinator
 
 DIAGNOSTIC_ENTITY_CATEGORY = entity_helper.EntityCategory.DIAGNOSTIC
 
@@ -293,7 +293,7 @@ def test_websocket_status_sensor_uses_runtime_data(hass, location_data):
     """WebSocket status sensor should read status and reason from runtime state."""
     config_entry = build_config_entry()
     runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data=location_data),
+        coordinator=fake_coordinator(data=location_data),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -334,7 +334,7 @@ def test_websocket_status_sensor_ignores_legacy_disabled_option(
     """Status sensor should always report runtime websocket state."""
     config_entry = build_config_entry(options={"enable_websocket": False})
     runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data=location_data),
+        coordinator=fake_coordinator(data=location_data),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -357,7 +357,7 @@ async def test_sensor_async_setup_entry_creates_ws_status_and_device_sensors(
     """Sensor platform setup should create status sensor and discovered sensors."""
     config_entry = build_config_entry()
     config_entry.runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data=location_data),
+        coordinator=fake_coordinator(data=location_data),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -395,7 +395,7 @@ async def test_sensor_async_setup_entry_keeps_ws_status_with_debug_disabled(
     """Websocket status should exist even when optional debug sensors are disabled."""
     config_entry = build_config_entry(options={"enable_websocket": False})
     config_entry.runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data=location_data),
+        coordinator=fake_coordinator(data=location_data),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -420,7 +420,7 @@ async def test_sensor_async_setup_entry_handles_sparse_device_lists(
     """Sensor setup should ignore malformed device collections gracefully."""
     config_entry = build_config_entry()
     config_entry.runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data={"name": "JF23", "devices": {}}),
+        coordinator=fake_coordinator(data={"name": "JF23", "devices": {}}),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -437,7 +437,7 @@ async def test_sensor_async_setup_entry_handles_sparse_device_lists(
     ]
 
     config_entry.runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(
+        coordinator=fake_coordinator(
             data={"name": "JF23", "devices": ["broken", location_data["devices"][0]]}
         ),
         access_token="access",
@@ -461,7 +461,7 @@ async def test_sensor_async_setup_entry_handles_sparse_device_lists(
 
     config_entry = build_config_entry(options={"enable_websocket": False})
     config_entry.runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data={"name": "JF23", "devices": {}}),
+        coordinator=fake_coordinator(data={"name": "JF23", "devices": {}}),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -484,7 +484,7 @@ async def test_websocket_status_sensor_registers_and_unregisters_listeners(
     """Status sensor should manage listener lifecycle cleanly."""
     config_entry = build_config_entry()
     runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data=location_data),
+        coordinator=fake_coordinator(data=location_data),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -517,7 +517,7 @@ async def test_websocket_status_sensor_listener_triggers_state_update(
     """Registered websocket status listeners should schedule state writes."""
     config_entry = build_config_entry()
     runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data=location_data),
+        coordinator=fake_coordinator(data=location_data),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -547,7 +547,7 @@ async def test_websocket_status_sensor_handles_missing_listener_storage(
     """Broken runtime listener storage should not crash add/remove hooks."""
     config_entry = build_config_entry()
     runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data=location_data),
+        coordinator=fake_coordinator(data=location_data),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,
@@ -576,7 +576,7 @@ def test_websocket_status_sensor_handles_unknown_runtime_state(hass, location_da
     """Status sensor should return Unknown on broken runtime access."""
     config_entry = build_config_entry()
     runtime_data = HomelyRuntimeData(
-        coordinator=SimpleNamespace(data=location_data),
+        coordinator=fake_coordinator(data=location_data),
         access_token="access",
         refresh_token="refresh",
         expires_at=0,

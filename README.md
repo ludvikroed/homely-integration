@@ -69,7 +69,7 @@ logger:
     homely: debug
 ```
 
-You can also select **Enable debug logging** from the integration menu. Download diagnostics from the affected Homely config entry when reporting missing devices or entities. Review diagnostic files before sharing them.
+You can also select **Enable debug logging** from the integration menu. Download diagnostics from the affected Homely config entry when reporting missing devices or entities. The integration redacts known lock access data from diagnostics and debug logs. Review diagnostic files and logs before sharing them.
 
 Use the matching issue form:
 

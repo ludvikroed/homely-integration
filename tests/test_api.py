@@ -190,7 +190,7 @@ async def test_fetch_refresh_token_details_expose_structured_http_failure(hass):
     assert result.response is None
     assert result.reason == "http_error"
     assert result.status == 503
-    assert result.body_preview == "temporarily unavailable"
+    assert "temporarily unavailable" not in api.describe_refresh_token_failure(result)
     assert "status=503" in api.describe_refresh_token_failure(result)
 
 
@@ -222,7 +222,7 @@ async def test_fetch_refresh_token_details_handle_empty_and_invalid_json(hass):
     assert empty_result.reason == "empty_response"
     assert empty_result.status == 200
     assert invalid_result.reason == "invalid_json"
-    assert invalid_result.body_preview == "not json"
+    assert "not json" not in api.describe_refresh_token_failure(invalid_result)
 
 
 async def test_fetch_refresh_token_details_validate_required_fields_and_expires(hass):
@@ -280,8 +280,7 @@ async def test_fetch_refresh_token_tracks_last_result_for_current_task(hass):
 
 
 def test_refresh_helper_formatting_and_reason_mapping():
-    """Helper utilities should normalize previews and failure descriptions."""
-    assert api._payload_preview({"a": 1}).startswith("{'a': 1}")
+    """Helper utilities should normalize failure descriptions."""
     assert api.describe_refresh_token_failure(None) == "reason=unknown"
     assert api.describe_refresh_token_failure(
         api.RefreshTokenResult(response={"access_token": "token"}, status=200)
@@ -319,7 +318,6 @@ async def test_fetch_refresh_token_details_supports_sdk_payload_validation(hass)
 
     assert invalid_type.reason == "invalid_payload"
     assert invalid_type.detail == "unexpected payload type=list"
-    assert invalid_type.body_preview == "['bad']"
 
     assert missing_fields.reason == "invalid_payload"
     assert missing_fields.detail == "missing access_token or expires_in"
