@@ -20,7 +20,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.homely import (
     _device_id_snapshot,
@@ -47,7 +46,12 @@ from custom_components.homely.const import (
 )
 from custom_components.homely.models import HomelyRuntimeData
 from custom_components.homely.repairs import missing_devices_issue_id
-from tests.common import LOCATION_ID, SECOND_LOCATION_ID, build_config_entry
+from tests.common import (
+    LOCATION_ID,
+    SECOND_LOCATION_ID,
+    async_fire_time_changed,
+    build_config_entry,
+)
 from tests.test_api import _FakeResponse, _FakeSession
 
 
@@ -2518,7 +2522,8 @@ async def test_coordinator_update_method_refresh_invalid_auth_starts_reauth(
     ):
         await runtime_data.coordinator.async_refresh()
 
-    async_start_reauth.assert_called_once_with(hass)
+    async_start_reauth.assert_called_once()
+    assert async_start_reauth.call_args.args[0] is hass
     assert runtime_data.coordinator.last_update_success is False
 
 

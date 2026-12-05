@@ -14,7 +14,9 @@ jobs:
         with:
           python-version: "3.14"
           cache: "pip"
-          cache-dependency-path: requirements_test.txt
+          cache-dependency-path: |
+            requirements_test.txt
+            requirements_test_common.txt
       - name: Install test dependencies
         run: python -m pip install --upgrade pip && python -m pip install -r requirements_test.txt
       - name: Run pytest
@@ -28,7 +30,9 @@ jobs:
         with:
           python-version: "3.14"
           cache: "pip"
-          cache-dependency-path: requirements_test.txt
+          cache-dependency-path: |
+            requirements_test.txt
+            requirements_test_common.txt
       - name: Install type-check dependencies
         run: python -m pip install --upgrade pip && python -m pip install -r requirements_test.txt
       - name: Run mypy
@@ -42,8 +46,29 @@ jobs:
         with:
           python-version: "3.14"
           cache: "pip"
-          cache-dependency-path: requirements_test.txt
+          cache-dependency-path: |
+            requirements_test.txt
+            requirements_test_common.txt
       - name: Install lint dependencies
         run: python -m pip install --upgrade pip && python -m pip install -r requirements_test.txt
       - name: Run ruff
         run: python -m ruff check custom_components tests
+
+  ha-2026-12:
+    name: Home Assistant 2026.12
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements_test_2026_12.txt
+            requirements_test_common.txt
+      - name: Install test dependencies
+        run: python -m pip install -r requirements_test_2026_12.txt
+      - name: Run pytest
+        run: python -m pytest
+      - name: Run mypy
+        run: python -m mypy --config-file mypy.ini -p custom_components.homely
